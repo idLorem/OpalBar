@@ -1,5 +1,7 @@
 # OpalBar
 
+[![Release](https://img.shields.io/github/v/release/idLorem/OpalBar)](../../releases/latest) [![License](https://img.shields.io/github/license/idLorem/OpalBar)](LICENSE) [![Downloads](https://img.shields.io/github/downloads/idLorem/OpalBar/total)](../../releases)
+
 Glass taskbar for Windows 11. Restyles the stock taskbar in place: floating rounded bar, blur, tint, matching flyouts.
 
 ![OpalBar settings](assets/settings.png)
