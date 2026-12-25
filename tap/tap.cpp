@@ -763,7 +763,7 @@ static void Apply(Surface& b) try
                     ULONGLONG now = GetTickCount64();
                     if (now - p->redoFrom > 10000) { p->redoFrom = now; p->redos = 0; }
                     Log(L"panel look replaced by the shell: " + std::wstring(winrt::get_class_name(e)) + L" #" + std::wstring(e.Name()) + L" target " + std::to_wstring(p->target) + L", re-style " + std::to_wstring(p->redos + 1));
-                    if (p->redos++ < 5) ReapplyAll();
+                    if (p->redos++ < 5) Apply(*p);
                 });
                 auto redo = [wp = b.weak_from_this()](wux::DependencyObject const&, wux::DependencyProperty const&) {
                     auto p = wp.lock();
@@ -1074,7 +1074,7 @@ static DWORD WINAPI InitTap(void* selfRef)
 
     HRESULT hr = E_FAIL;
     for (int attempt = 0; init && attempt < 60 && FAILED(hr); attempt++) {
-        if (attempt) Sleep(1000);
+        if (attempt) Sleep(attempt < 9 ? 250 : 1000);
         for (int i = 1; i <= 10 && FAILED(hr); i++) {
             auto ep = L"VisualDiagConnection" + std::to_wstring(i);
             hr = init(ep.c_str(), GetCurrentProcessId(), nullptr, path, __uuidof(Tap), nullptr);

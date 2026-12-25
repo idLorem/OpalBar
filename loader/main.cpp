@@ -9,7 +9,7 @@
 static std::wstring g_dir, g_ini;
 static HMODULE g_mod;
 static HOOKPROC g_hook;
-static HANDLE g_stop;
+static HANDLE g_stop, g_wake;
 static NOTIFYICONDATAW g_nid{ sizeof(g_nid) };
 static UINT g_taskbarCreated;
 constexpr UINT WM_TRAY = WM_APP + 1;
@@ -55,10 +55,14 @@ static void Inject()
 {
     std::set<DWORD> injected;
     std::map<DWORD, HANDLE> pending;
+    DWORD host = 0;
     for (;;) {
-        for (HWND w : { FindWindowW(L"Shell_TrayWnd", nullptr), WindowOf(L"ShellHost.exe") }) {
+        for (bool tray : { true, false }) {
             if (!Enabled()) break;
+            if (!tray && injected.count(host)) break;
+            HWND w = tray ? FindWindowW(L"Shell_TrayWnd", nullptr) : WindowOf(L"ShellHost.exe");
             DWORD pid = 0, tid = w ? GetWindowThreadProcessId(w, &pid) : 0;
+            if (!tray) host = pid;
             if (!tid || injected.count(pid)) continue;
             HANDLE& ready = pending[pid];
             if (!ready) ready = CreateEventW(nullptr, FALSE, FALSE, (app::ReadyPrefix + std::to_wstring(pid)).c_str());
@@ -67,10 +71,11 @@ static void Inject()
             if (!done) {
                 HHOOK hook = SetWindowsHookExW(WH_GETMESSAGE, g_hook, g_mod, tid);
                 PostMessageW(w, WM_NULL, 0, 0);
-                HANDLE both[] = { ready, g_stop };
-                DWORD r = hook ? WaitForMultipleObjects(2, both, FALSE, 10000) : WAIT_TIMEOUT;
+                HANDLE any[] = { ready, g_stop, g_wake };
+                DWORD r = hook ? WaitForMultipleObjects(3, any, FALSE, 10000) : WAIT_TIMEOUT;
                 if (hook) UnhookWindowsHookEx(hook);
                 if (r == WAIT_OBJECT_0 + 1) return;
+                if (r == WAIT_OBJECT_0 + 2) { SetEvent(g_wake); break; }
                 done = r == WAIT_OBJECT_0;
             }
             if (done) {
@@ -91,7 +96,8 @@ static void Inject()
             if (it->second) CloseHandle(it->second);
             it = pending.erase(it);
         }
-        if (WaitForSingleObject(g_stop, 3000) == WAIT_OBJECT_0) return;
+        HANDLE any[] = { g_stop, g_wake };
+        if (WaitForMultipleObjects(2, any, FALSE, 3000) == WAIT_OBJECT_0) return;
     }
 }
 
@@ -142,6 +148,7 @@ static LRESULT CALLBACK TrayProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg == g_taskbarCreated || msg == app::TrayChanged) {
+        if (msg == g_taskbarCreated) SetEvent(g_wake);
         ShowIcon();
         return 0;
     }
@@ -160,10 +167,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     CreateMutexW(nullptr, TRUE, app::LoaderMutex);
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     g_stop = CreateEventW(nullptr, TRUE, FALSE, app::StopEvent);
+    g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
     g_mod = LoadLibraryW((g_dir + app::TapDll).c_str());
     g_hook = g_mod ? (HOOKPROC)GetProcAddress(g_mod, "GetMsgProc") : nullptr;
-    if (!g_hook || !g_stop) return 1;
+    if (!g_hook || !g_stop || !g_wake) return 1;
     std::thread(Inject).detach();
 
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");

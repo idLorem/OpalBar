@@ -188,7 +188,7 @@ static int g_focus = 0, g_hover = -1, g_drag = -1;
 static bool g_keyboard = false;
 static unsigned long long g_pending = 0;
 static std::unique_ptr<Bitmap> g_strip;
-static std::unique_ptr<Bitmap> g_base, g_back;
+static std::unique_ptr<Bitmap> g_base, g_back, g_desk;
 static std::wstring g_toast;
 static HWND g_edit;
 constexpr int kMaxCode = 256;
@@ -918,6 +918,22 @@ static void EnsureBackdrop(int W, int H)
     g.DrawImage(g_base.get(), 0, 0);
     DrawGlass(g, *g_base, g_pane, S(20), gPanel);
     DrawGlass(g, *g_base, g_bgPane, S(16), gPanel);
+    g_desk.reset();
+}
+
+static void EnsureDesk(int W, int H)
+{
+    static std::vector<double> drawn;
+    std::vector<double> now{ g_s };
+    for (auto& it : g_items) now.push_back(it.v);
+    if (g_desk && now == drawn) return;
+    drawn = std::move(now);
+    g_desk = std::make_unique<Bitmap>(W, H, PixelFormat32bppPARGB);
+    Graphics g(g_desk.get());
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    g.DrawImage(g_back.get(), 0, 0);
+    DrawDesk(g, *g_base, (float)W, (float)H);
 }
 
 static RectF Track(const Item& it) { return RectF(it.box.X, it.box.Y + S(30), it.box.Width, S(4)); }
@@ -981,12 +997,12 @@ static void Paint(HWND w, HDC dc)
     if (rc.right <= 0 || rc.bottom <= 0) return;
     Layout();
     EnsureBackdrop(rc.right, rc.bottom);
+    EnsureDesk(rc.right, rc.bottom);
     Bitmap buf(rc.right, rc.bottom, PixelFormat32bppPARGB);
     Graphics g(&buf);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    g.DrawImage(g_back.get(), 0, 0);
-    DrawDesk(g, *g_base, (float)rc.right, (float)rc.bottom);
+    g.DrawImage(g_desk.get(), 0, 0);
 
     if (g_logo) {
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
@@ -1057,7 +1073,14 @@ static void Paint(HWND w, HDC dc)
         Text(g, g_toast, r, 13, kText, kRegular, StringAlignmentCenter);
     }
 
-    Graphics(dc).DrawImage(&buf, 0, 0);
+    // GDI+ DrawImage to a window DC takes ~10 ms per frame, a raw copy well under 1 ms
+    g.Flush(FlushIntentionSync);
+    Rect all(0, 0, rc.right, rc.bottom);
+    BitmapData px;
+    if (buf.LockBits(&all, ImageLockModeRead, PixelFormat32bppPARGB, &px) != Ok) return;
+    BITMAPINFO bi{ { sizeof(BITMAPINFOHEADER), rc.right, -rc.bottom, 1, 32, BI_RGB } };
+    SetDIBitsToDevice(dc, 0, 0, rc.right, rc.bottom, 0, 0, 0, rc.bottom, px.Scan0, &bi, DIB_RGB_COLORS);
+    buf.UnlockBits(&px);
 }
 
 static int HitTest(float x, float y)
@@ -1443,7 +1466,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show)
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
-    g_base.reset(); g_back.reset(); g_logo.reset();
+    g_base.reset(); g_back.reset(); g_desk.reset(); g_logo.reset();
     g_strip.reset();
     GdiplusShutdown(gdip);
     return 0;
