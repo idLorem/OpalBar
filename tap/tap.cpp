@@ -699,6 +699,14 @@ static void Apply(Surface& b) try
             if (auto x = bg.try_as<wux::Controls::Border>()) x.CornerRadius({ r, r, r, r });
             bg.Margin({ 2, v, 2, v });
             bg.VerticalAlignment(wux::VerticalAlignment::Stretch);
+            // the shell sets its own margin when a button gets a second window
+            if (!b.guarded) bg.RegisterPropertyChangedCallback(wux::FrameworkElement::MarginProperty(), [](wux::DependencyObject const& o, wux::DependencyProperty const&) {
+                try {
+                    double v = Current().marginV + 2;
+                    wux::Thickness want{ 2, v, 2, v };
+                    if (auto e = o.as<wux::FrameworkElement>(); e.Margin() != want) e.Margin(want);
+                } catch (...) {}
+            });
             TintHover(b, bg, c);
         } else if (t.kind == Kind::Indicator) {
             TintIndicator(b, bg, c);
